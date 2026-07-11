@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>茗易堂 — 古文字·八字命盘</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#2b2620" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="茗易堂" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="strokes-data.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand">
+      <span class="seal">易</span>
+      <h1 id="top-page-title">八字排盘</h1>
+      <span class="brand-name">茗易堂</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===================== 八字排盘 ===================== -->
+    <section id="bazi" class="panel active">
+      <div class="bazi-form">
+        <div class="bazi-topbar">
+          <div class="seg-row" id="bazi-caltype-row">
+            <button type="button" class="seg on" data-caltype="solar">新历</button>
+            <button type="button" class="seg" data-caltype="lunar">农历</button>
+          </div>
+          <button type="button" class="reverse-toggle" id="reverse-toggle" aria-expanded="false">四柱反推</button>
+        </div>
+
+      <div class="reverse-box" id="reverse-box" hidden>
+        <div class="reverse-body">
+          <div class="rev-4pillar">
+            <button type="button" class="rev-p-btn" id="rev-year-btn">年柱</button>
+            <button type="button" class="rev-p-btn" id="rev-month-btn">月柱</button>
+            <button type="button" class="rev-p-btn" id="rev-day-btn">日柱</button>
+            <button type="button" class="rev-p-btn" id="rev-hour-btn">时柱</button>
+          </div>
+          <div class="rev-range">
+            <span class="rev-rng-lb">范围</span>
+            <input type="number" id="rev-ys" class="rev-ym" value="1900" min="1900" max="2100"/>
+            <span class="rev-rng-lb">至</span>
+            <input type="number" id="rev-ye" class="rev-ym" value="2026" min="1900" max="2100"/>
+            <button type="button" class="rev-confirm" id="reverse-btn">确定</button>
+          </div>
+          <div id="reverse-result" class="reverse-result"></div>
+        </div>
+      </div>
+
+      <!-- 反推网格选择弹窗 -->
+      <div id="rev-picker-overlay" class="picker-overlay" hidden>
+        <div class="picker-modal">
+          <div class="picker-modal-bar">
+            <button type="button" class="picker-cancel" id="rev-picker-cancel">取消</button>
+            <span id="rev-picker-title" class="picker-modal-title">选天干</span>
+            <span></span>
+          </div>
+          <div class="rev-grid-wrap" id="rev-grid-wrap"></div>
+        </div>
+      </div>
+
+        <div class="form-row bazi-datetime-row" id="bazi-daterow">
+          <div class="dt-inline">
+            <label class="dt-cell"><span class="dt-cap">年</span><select id="bazi-year" aria-label="年"></select></label>
+            <label class="dt-cell"><span class="dt-cap">月</span><select id="bazi-month" aria-label="月"></select></label>
+            <label class="dt-cell"><span class="dt-cap">日</span><select id="bazi-day" aria-label="日"></select></label>
+            <label class="dt-cell"><span class="dt-cap">时辰</span><select id="bazi-shichen" class="dt-shichen" aria-label="时辰"></select></label>
+          </div>
+        </div>
+
+        <div class="form-row bazi-lunar-row" id="bazi-lunar-row" hidden>
+          <label class="lunar-label">出生日期（农历）
+            <div class="lunar-pickers">
+              <button type="button" id="lunar-trigger" class="lunar-trigger" aria-haspopup="true" aria-expanded="false">
+                <span id="lunar-trigger-text">请选择农历日期</span>
+                <span class="lunar-trigger-caret">▾</span>
+              </button>
+              <span class="lunar-time"><select id="lunar-shichen" class="dt-shichen" aria-label="时辰"></select></span>
+
+              <div class="lunar-hidden" hidden>
+                <select id="lunar-year" aria-label="农历年"></select>
+                <select id="lunar-month" aria-label="农历月"></select>
+                <select id="lunar-day" aria-label="农历日"></select>
+              </div>
+
+              <div id="lunar-popup" class="lunar-popup" hidden>
+                <div class="lp-col lp-year-col">
+                  <div class="lp-cap">年</div>
+                  <div class="lp-year-list" id="lp-year-list"></div>
+                </div>
+                <div class="lp-col lp-month-col">
+                  <div class="lp-cap">月</div>
+                  <div class="lp-month-grid" id="lp-month-grid"></div>
+                </div>
+                <div class="lp-col lp-day-col">
+                  <div class="lp-cap">日</div>
+                  <div class="lp-day-grid" id="lp-day-grid"></div>
+                </div>
+                <div class="lp-foot">
+                  <label class="check lunar-leap"><input type="checkbox" id="lunar-leap" /> 闰月</label>
+                  <button type="button" class="btn lunar-popup-ok" id="lunar-popup-ok">确定</button>
+                </div>
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <div class="form-row bazi-gender-row">
+          <label class="radio-item"><input type="radio" name="gender" value="male" checked /> 男</label>
+          <label class="radio-item"><input type="radio" name="gender" value="female" /> 女</label>
+        </div>
+        <div class="bazi-submit-row">
+          <details class="bazi-advanced">
+            <summary>高级选项</summary>
+            <div class="form-row bazi-opts">
+              <div class="bazi-ts-lng">
+                <label class="check"><input type="checkbox" id="bazi-truesolar" /> 真太阳时（按出生地经度校正）</label>
+                <label class="check lng">出生地
+                <select id="bazi-longitude">
+                  <optgroup label="华北">
+                    <option value="116.4" selected>北京 116.4°E</option>
+                    <option value="117.2">天津 117.2°E</option>
+                    <option value="114.5">石家庄 114.5°E</option>
+                    <option value="112.5">太原 112.5°E</option>
+                    <option value="111.7">呼和浩特 111.7°E</option>
+                  </optgroup>
+                  <optgroup label="东北">
+                    <option value="123.4">沈阳 123.4°E</option>
+                    <option value="125.3">长春 125.3°E</option>
+                    <option value="126.6">哈尔滨 126.6°E</option>
+                  </optgroup>
+                  <optgroup label="华东">
+                    <option value="121.5">上海 121.5°E</option>
+                    <option value="118.8">南京 118.8°E</option>
+                    <option value="120.2">杭州 120.2°E</option>
+                    <option value="117.3">合肥 117.3°E</option>
+                    <option value="119.3">福州 119.3°E</option>
+                    <option value="115.9">南昌 115.9°E</option>
+                    <option value="117.0">济南 117.0°E</option>
+                    <option value="120.4">青岛 120.4°E</option>
+                    <option value="118.1">厦门 118.1°E</option>
+                    <option value="121.5">台北 121.5°E</option>
+                  </optgroup>
+                  <optgroup label="华中">
+                    <option value="113.6">郑州 113.6°E</option>
+                    <option value="114.3">武汉 114.3°E</option>
+                    <option value="113.0">长沙 113.0°E</option>
+                  </optgroup>
+                  <optgroup label="华南">
+                    <option value="113.3">广州 113.3°E</option>
+                    <option value="114.1">深圳 114.1°E</option>
+                    <option value="108.3">南宁 108.3°E</option>
+                    <option value="110.3">海口 110.3°E</option>
+                    <option value="114.2">香港 114.2°E</option>
+                    <option value="113.5">澳门 113.5°E</option>
+                  </optgroup>
+                  <optgroup label="西南">
+                    <option value="106.5">重庆 106.5°E</option>
+                    <option value="104.1">成都 104.1°E</option>
+                    <option value="106.7">贵阳 106.7°E</option>
+                    <option value="102.7">昆明 102.7°E</option>
+                    <option value="91.1">拉萨 91.1°E</option>
+                  </optgroup>
+                  <optgroup label="西北">
+                    <option value="108.9">西安 108.9°E</option>
+                    <option value="103.8">兰州 103.8°E</option>
+                    <option value="101.8">西宁 101.8°E</option>
+                    <option value="106.3">银川 106.3°E</option>
+                    <option value="87.6">乌鲁木齐 87.6°E</option>
+                  </optgroup>
+                </select> °E
+                </label>
+              </div>
+              <label class="check"><input type="checkbox" id="bazi-zi" /> 早晚子时（夜子时归次日）</label>
+            </div>
+          </details>
+          <button class="btn-bazi" id="bazi-btn">排盘</button>
+        </div>
+        <div id="bazi-head-slot"></div>
+      </div>
+
+      <div id="bazi-result" class="bazi-result"></div>
+    </section>
+
+    <!-- ===================== 万年历 ===================== -->
+    <section id="calendar" class="panel">
+      <h2>万年历</h2>
+      <div class="cal-toolbar">
+        <div class="form-row cal-controls">
+          <button class="btn btn-ghost cal-nav-btn" id="cal-prev" aria-label="上一月">‹</button>
+          <div class="cal-picker">
+            <button class="lunar-trigger cal-ym" id="cal-ym" aria-haspopup="true" aria-expanded="false">
+              <span id="cal-ym-label">2026年7月</span><span class="lunar-trigger-caret caret">▾</span>
+            </button>
+            <div class="lunar-popup cal-popup" id="cal-popup" hidden>
+              <div class="lp-col">
+                <div class="lp-cap">年</div>
+                <div class="lp-year-list" id="cal-year-list"></div>
+              </div>
+              <div class="lp-col">
+                <div class="lp-cap">月</div>
+                <div class="lp-month-grid" id="cal-month-grid"></div>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-ghost cal-nav-btn" id="cal-next" aria-label="下一月">›</button>
+          <button class="btn btn-ghost" id="cal-today">回到今天</button>
+          <select id="cal-year" hidden></select>
+          <select id="cal-month" hidden></select>
+        </div>
+      </div>
+      <div class="cal-card">
+        <div id="cal-grid" class="cal-grid"></div>
+      </div>
+      <h3 class="hl-title">当日黄历<span id="hl-date-inline" class="hl-date-inline"></span><span id="hl-lunar-inline" class="hl-lunar-inline"></span></h3>
+      <div id="huangli-detail" class="huangli-detail"></div>
+    </section>
+
+    <!-- ===================== 古籍收集 ===================== -->
+    <section id="books" class="panel">
+      <div id="books-quote" class="books-quote"></div>
+      <div class="books-toolbar">
+        <div class="books-chips" id="books-chips"></div>
+        <input type="search" id="books-search" class="books-search" placeholder="搜索书名 / 作者…" />
+      </div>
+      <div id="books-grid" class="books-grid"></div>
+      <div id="book-detail" class="book-detail" hidden></div>
+    </section>
+
+    <!-- ===================== 数理分析 ===================== -->
+    <section id="math" class="panel">
+      <div class="subtabs" id="math-subtabs">
+        <button class="subtab active" data-sub="bazi-math">八字数理</button>
+        <button class="subtab" data-sub="number-math">常见数字</button>
+        <button class="subtab" data-sub="liushi">数理详表</button>
+      </div>
+
+      <div id="bazi-math" class="subpanel active">
+        <p class="hint">基于上方「八字排盘」结果，展示天干地支数理、命局总理数、四柱纳音与喜用神联动。</p>
+        <div id="bazi-math-out" class="math-out"></div>
+      </div>
+
+
+      <div id="number-math" class="subpanel">
+        <p class="hint">数字五行数理：输入号码即按「数字五行（1,2木 / 3,4火 / 5,6土 / 7,8金 / 9,0水）」与「八十一数理」自动测算，并可依号码起梅花易数卦。</p>
+        <div class="form-row num-row">
+          <label>号码（身份证 / 手机 / 车牌 / 门牌）
+            <input type="text" id="num-value" placeholder="输入号码" />
+          </label>
+        </div>
+        <div id="number-math-out" class="math-out"></div>
+      </div>
+
+      <div id="liushi" class="subpanel">
+        <p class="hint">八十一数理全表（姓名学五格 / 数字数理共用）。点「姓名数理」或「常见数字」测算时引用的即此表。</p>
+        <div id="liushi-out" class="math-out"></div>
+      </div>
+
+    <p class="math-disclaimer">温馨提示：数理分析（姓名五格、八十一数理、数字五行、梅花易数等）源于传统民俗与姓名学，仅供传统文化娱乐参考，不构成任何人生、投资或决策依据。</p>
+    </section>
+
+    <section id="name" class="panel">
+      <p class="hint">输入姓名，自动按康熙笔画计算五格数理（天格 / 人格 / 地格 / 外格 / 总格）、各格五行与八十一数理吉凶。</p>
+      <div class="form-row">
+        <label>姓氏
+          <input type="text" id="name-surname" maxlength="4" placeholder="如董" />
+        </label>
+        <label>名字
+          <input type="text" id="name-given" maxlength="4" placeholder="如举文" />
+        </label>
+        <label class="check">
+          <input type="checkbox" id="name-compound" /> 复姓
+        </label>
+      </div>
+      <div class="name-stroke-row">
+        <span class="nsr-label">笔画微调（缺字/错笔时按康熙笔画手填，留空则自动取字典）</span>
+        <div id="name-stroke-override" class="nsr-inputs"></div>
+      </div>
+      <div id="name-math-out" class="math-out"></div>
+    </section>
+
+    <section id="luopan" class="panel">
+      <p class="hint">风水罗盘用法：点「启动指南针」，将手机平放。红色<b>天心十道</b>十字线固定不动（对齐建筑测定坐向）；<b>磁针始终指向南北</b>（白头朝子·红头朝午），随手机转动而旋转，并带动盘面使「子午」自动对准磁针。手持手机正对的方向即<b>朝向</b>。也可点二十四山 / 八卦看详情。外圈为<b>周天 360°（每 5° 标注）</b>。</p>
+      <div class="luopan-wrap">
+        <div class="luopan-stage">
+          <span id="luopan-heading" class="lp-heading">朝向：—</span>
+          <div class="lp-pointer" aria-hidden="true">▲ 向</div>
+          <div id="luopan-out" class="luopan-out"></div>
+          <div class="lp-cross" aria-hidden="true"></div>
+          <div class="lp-tianchi" aria-hidden="true">
+            <svg viewBox="0 0 160 160">
+              <circle class="tc-pool" cx="80" cy="80" r="70"/>
+              <line class="tc-zw" x1="80" y1="14" x2="80" y2="146"/>
+              <line class="tc-mw" x1="14" y1="80" x2="146" y2="80"/>
+              <polygon class="tc-n" points="80,24 78.5,80 81.5,80"/>
+              <polygon class="tc-s" points="80,136 78.5,80 81.5,80"/>
+              <circle class="tc-pivot" cx="80" cy="80" r="3.5"/>
+              <text class="tc-mz" x="80" y="30">子</text>
+              <text class="tc-mz" x="80" y="142">午</text>
+            </svg>
+          </div>
+        </div>
+        <div class="luopan-side">
+          <div class="luopan-bar">
+            <button class="btn" id="luopan-compass-btn">启动指南针</button>
+            <div id="luopan-readout" class="luopan-readout-inline"></div>
+          </div>
+          <div id="luopan-info" class="luopan-info"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="bazi">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 8a2 2 0 0 0 0 4 2 2 0 0 1 0 4"/></svg>
+      <span>八字</span>
+    </button>
+    <button class="tab" data-tab="calendar">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>
+      <span>黄历</span>
+    </button>
+    <button class="tab" data-tab="books">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2 2 0 0 1 6 3h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19.5A2 2 0 0 1 6 17h13"/></svg>
+      <span>古籍</span>
+    </button>
+    <button class="tab" data-tab="math">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h6M5 11h6M6 15h4M8 5v2"/><path d="M15 8h4M15 15h4M17 12.5l2 2M19 12.5l-2 2"/></svg>
+      <span>数理</span>
+    </button>
+    <button class="tab" data-tab="name">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l3-1L16 9l-3-3L4 17l-1 3z"/><path d="M14 6l3 3"/></svg>
+      <span>起名</span>
+    </button>
+    <button class="tab" data-tab="luopan">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="12,7 13.5,12 12,17 10.5,12" fill="currentColor" stroke="none"/></svg>
+      <span>罗盘</span>
+    </button>
+  </nav>
+
+  <footer class="site-footer">
+    <span>本地离线运行 · 数据：jjonline calendar.js（1900–2100 农历表）</span>
+  </footer>
+
+  <script src="calendar.js"></script>
+  <script src="reverse-core.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // 仅在「本地 PWA」模式注册 Service Worker 以启用离线缓存；
+    // 云端壳(?shell=)与公共 CDN(jsDelivr) 远程加载时不注册，保证刷新即取到最新内容
+    var _noSW = new URLSearchParams(location.search).has('shell')
+              || location.hostname.indexOf('jsdelivr') >= 0;
+    if ('serviceWorker' in navigator && !_noSW) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
