@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#8b1a1a" />
+<title>简策集 · 下载</title>
+<style>
+  *{ margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ height:100%; }
+  body{
+    font-family:-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:linear-gradient(160deg,#fdf6ec 0%,#f6e8d8 55%,#f2dfc8 100%);
+    color:#3a2a1c;
+    display:flex; flex-direction:column; align-items:center;
+    min-height:100%;
+    padding:0 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  }
+  .wrap{ width:100%; max-width:420px; display:flex; flex-direction:column; align-items:center; flex:1; }
+  .brand{ margin-top:72px; text-align:center; }
+  .brand img{ height:56px; width:auto; }
+  .brand h1{ margin-top:14px; font-size:30px; letter-spacing:6px; font-weight:700; color:#6b1f14; }
+  .brand p{ margin-top:10px; font-size:14px; color:#8a6d55; letter-spacing:1px; }
+  .hero{ margin-top:44px; text-align:center; }
+  .hero h2{ font-size:20px; font-weight:600; color:#4a3320; line-height:1.6; }
+  .hero .tags{ margin-top:14px; font-size:13px; color:#a07a58; letter-spacing:2px; }
+  .dl-area{ margin-top:52px; width:100%; display:flex; flex-direction:column; align-items:center; }
+  .dl-btn{
+    display:block; width:100%; max-width:320px; padding:18px 0;
+    background:linear-gradient(135deg,#a02020,#7c1616);
+    color:#fff; font-size:19px; font-weight:700; letter-spacing:3px;
+    text-align:center; text-decoration:none; border-radius:14px;
+    box-shadow:0 6px 18px rgba(140,30,20,.32);
+    transition:transform .12s ease, box-shadow .12s ease;
+  }
+  .dl-btn:active{ transform:scale(.97); box-shadow:0 3px 10px rgba(140,30,20,.28); }
+  .dl-sub{ margin-top:14px; font-size:12px; color:#a07a58; }
+  .dl-sub a{ color:#8b5a2b; }
+  .foot{ margin-top:auto; padding-top:48px; font-size:11px; color:#b49a7e; text-align:center; line-height:1.8; }
+
+  /* 微信内遮罩 */
+  .wx-mask{
+    position:fixed; inset:0; z-index:99;
+    background:rgba(20,12,6,.88);
+    display:none; flex-direction:column; align-items:center; justify-content:center;
+    padding:0 36px; text-align:center; color:#f5e9d8;
+  }
+  .wx-mask .arr{ font-size:34px; line-height:1; margin-bottom:10px; }
+  .wx-mask .t1{ font-size:20px; font-weight:700; letter-spacing:1px; }
+  .wx-mask .t2{ margin-top:12px; font-size:14px; color:#d9c3a8; line-height:1.8; }
+  .wx-mask .t2 b{ color:#ffd9a0; }
+  .wx-copy{
+    margin-top:28px; padding:13px 46px; font-size:16px; letter-spacing:2px;
+    background:#c8a06a; color:#3a2410; border:none; border-radius:12px; font-weight:700;
+    cursor:pointer;
+  }
+  .wx-copy:active{ opacity:.85; }
+  .wx-tip{ margin-top:16px; font-size:12px; color:#b49a7e; min-height:16px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <img src="../seal.png" alt="简策集" />
+      <h1>简策集</h1>
+      <p>八字排盘 · 万年历 · 古籍 · 罗盘</p>
+    </div>
+    <div class="hero">
+      <h2>安卓手机可免费下载安装</h2>
+      <div class="tags">传统命理 · 黄历宜忌 · 经典古籍</div>
+    </div>
+    <div class="dl-area">
+      <a class="dl-btn" id="dlBtn"
+         href="https://github.com/DJW0420613/jianceji-ota/releases/latest/download/jiancheji-release.apk">下载安卓版</a>
+      <div class="dl-sub">安装包约 6MB · 免费使用</div>
+      <div class="dl-sub"><a id="dlLink" href="https://github.com/DJW0420613/jianceji-ota/releases/latest/download/jiancheji-release.apk">GitHub 直链</a></div>
+    </div>
+    <div class="foot">
+      以上命理分析仅供传统文化娱乐参考，不作决策依据。
+    </div>
+  </div>
+
+  <div class="wx-mask" id="wxMask">
+    <div class="arr">···</div>
+    <div class="t1">微信内无法直接下载</div>
+    <div class="t2">请点右上角 <b>「···」</b><br/>选择 <b>「在浏览器打开」</b></div>
+    <button class="wx-copy" id="wxCopy">复制下载链接</button>
+    <div class="wx-tip" id="wxTip"></div>
+  </div>
+
+<script>
+(function(){
+  var ua = navigator.userAgent || '';
+  var APK = 'https://github.com/DJW0420613/jianceji-ota/releases/latest/download/jiancheji-release.apk';
+  var isWx = ua.indexOf('MicroMessenger') >= 0;
+  var isIos = /iPhone|iPad|iPod/.test(ua);
+
+  // iOS：非安卓设备，下载按钮改为提示
+  if (isIos && !isWx){
+    var btn = document.getElementById('dlBtn');
+    btn.textContent = '仅支持安卓手机';
+    btn.style.background = '#9a9a9a';
+    btn.style.boxShadow = 'none';
+    btn.removeAttribute('href');
+    btn.addEventListener('click', function(e){ e.preventDefault(); });
+    return;
+  }
+
+  // 微信内：遮罩引导 + 复制链接
+  if (isWx){
+    document.getElementById('wxMask').style.display = 'flex';
+    var copied = false;
+    document.getElementById('wxCopy').addEventListener('click', function(){
+      if (copied) return;
+      copyText(APK, function(ok){
+        var tip = document.getElementById('wxTip');
+        tip.textContent = ok ? '链接已复制，去浏览器打开即可下载' : '复制失败，请长按链接复制';
+        if (ok) copied = true;
+      });
+    });
+  }
+
+  function copyText(text, cb){
+    var done = function(ok){ if (cb) cb(ok); };
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ done(true); }, function(){ legacy(text, done); });
+    } else {
+      legacy(text, done);
+    }
+  }
+  function legacy(text, done){
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      done(ok);
+    } catch(e){ done(false); }
+  }
+})();
+</script>
+</body>
+</html>
