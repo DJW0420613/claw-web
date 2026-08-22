@@ -2,24 +2,73 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>茗易堂 — 古文字·八字命盘</title>
+  <script>
+    // 构建版本变化时强制刷新，避免 WebView 缓存旧 index.html 导致改了不生效 / 关于页不更新
+    (function () {
+      try {
+        var x = new XMLHttpRequest();
+        x.open('GET', 'version.json?t=' + Date.now(), false);
+        x.send();
+        if (x.status === 200) {
+          var h = (JSON.parse(x.responseText) || {}).buildHash;
+          if (h) {
+          var k = 'app_build';
+          var prev = localStorage.getItem(k);
+          if (prev === null) { localStorage.setItem(k, h); }
+          // 注意：这里【不再 location.reload】——硬刷新会清空用户正在输入的八字资料；
+          // 真正的热更交由下方 OTA 插件在后台下载完成后接管重载。
+          else if (prev !== h) { localStorage.setItem(k, h); }
+          }
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>简策集</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#2b2620" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="茗易堂" />
+  <meta name="apple-mobile-web-app-title" content="简策集" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css" />
-  <script src="strokes-data.js"></script>
+  <link rel="stylesheet" href="styles.css?v=d07290c" />
+  <link rel="stylesheet" href="theme.css?v=d07290c" />
+  <script src="strokes-data.js?v=d07290c"></script>
+  <script src="name-words.js?v=d07290c"></script>
+  <script>
+  // 自建轻量统计上报桥（方案③：Cloudflare Workers）
+  // 仅真实 APP 内（存在 window.Capacitor）才上报；桌面预览/编辑器模式不下发，安全降级。
+  // 仅上报匿名设备ID + 功能页名 + 时间，绝不带八字/出生/排盘数据（隐私红线）。
+  // 地址为占位，待用户给出 Cloudflare Worker 地址后由我替换。
+  window.UmengStats = {
+    track: function (page) {
+      try {
+        if (!window.Capacitor) return; // 仅 APP 内上报
+        var did = localStorage.getItem('claw_did');
+        if (!did) {
+          did = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : ('d' + Date.now() + Math.random().toString(16).slice(2));
+          localStorage.setItem('claw_did', did);
+        }
+        fetch('https://claw-stats.313680665.workers.dev/track', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: 'claw-stats-2026', did: did, page: page, ts: Date.now() })
+        }).catch(function () {});
+      } catch (e) {}
+    }
+  };
+  </script>
 </head>
 <body>
   <header class="site-header">
     <div class="brand">
-      <span class="seal">易</span>
+      <img class="seal" src="seal.png" alt="简策集" />
       <h1 id="top-page-title">八字排盘</h1>
-      <span class="brand-name">茗易堂</span>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换夜间模式" title="夜间模式">🌙</button>
+      <span class="brand-name">简策集</span>
     </div>
   </header>
 
@@ -27,205 +76,266 @@
     <!-- ===================== 八字排盘 ===================== -->
     <section id="bazi" class="panel active">
       <div class="bazi-form">
-        <div class="bazi-topbar">
-          <div class="seg-row" id="bazi-caltype-row">
-            <button type="button" class="seg on" data-caltype="solar">新历</button>
-            <button type="button" class="seg" data-caltype="lunar">农历</button>
-          </div>
-          <button type="button" class="reverse-toggle" id="reverse-toggle" aria-expanded="false">四柱反推</button>
+        <div id="history-panel" class="hist-panel" hidden>
+          <div class="hist-head"><span>最近排盘</span><button type="button" class="hist-clear" id="history-clear">清空</button></div>
+          <div class="hist-list" id="history-list"></div>
+          <div class="hist-empty" id="history-empty" hidden>暂无排盘记录</div>
         </div>
 
-      <div class="reverse-box" id="reverse-box" hidden>
-        <div class="reverse-body">
-          <div class="rev-4pillar">
-            <button type="button" class="rev-p-btn" id="rev-year-btn">年柱</button>
-            <button type="button" class="rev-p-btn" id="rev-month-btn">月柱</button>
-            <button type="button" class="rev-p-btn" id="rev-day-btn">日柱</button>
-            <button type="button" class="rev-p-btn" id="rev-hour-btn">时柱</button>
-          </div>
-          <div class="rev-range">
-            <span class="rev-rng-lb">范围</span>
-            <input type="number" id="rev-ys" class="rev-ym" value="1900" min="1900" max="2100"/>
-            <span class="rev-rng-lb">至</span>
-            <input type="number" id="rev-ye" class="rev-ym" value="2026" min="1900" max="2100"/>
-            <button type="button" class="rev-confirm" id="reverse-btn">确定</button>
-          </div>
-          <div id="reverse-result" class="reverse-result"></div>
-        </div>
-      </div>
-
-      <!-- 反推网格选择弹窗 -->
-      <div id="rev-picker-overlay" class="picker-overlay" hidden>
-        <div class="picker-modal">
+      <!-- 四柱反推：点方框分步选干支，选齐自动匹配真实日期 -->
+      <div id="reverse-modal" class="picker-overlay" hidden>
+        <div class="picker-modal rev-modal-card">
           <div class="picker-modal-bar">
-            <button type="button" class="picker-cancel" id="rev-picker-cancel">取消</button>
-            <span id="rev-picker-title" class="picker-modal-title">选天干</span>
-            <span></span>
+            <button type="button" class="picker-cancel" id="rev-modal-close">关闭</button>
+            <span class="picker-modal-title">四柱反推</span>
+            <span class="rev-modal-reset" id="rev-modal-reset">重选</span>
           </div>
-          <div class="rev-grid-wrap" id="rev-grid-wrap"></div>
+          <div class="rev-body">
+            <div class="rev-range">
+              <span class="rev-rng-lb">查找</span>
+              <input type="number" id="rev-ys" class="rev-ym" value="1900" min="1900" max="2100" readonly/>
+              <span class="rev-rng-lb">至</span>
+              <input type="number" id="rev-ye" class="rev-ym" value="2026" min="1900" max="2100"/>
+              <span class="rev-rng-lb">年</span>
+            </div>
+            <div class="rev-pillars">
+              <div class="rev-pillar">
+                <div class="rev-pillar-hd">年柱</div>
+                <button type="button" class="rev-box" data-col="year">—</button>
+              </div>
+              <div class="rev-pillar">
+                <div class="rev-pillar-hd">月柱</div>
+                <button type="button" class="rev-box" data-col="month">—</button>
+              </div>
+              <div class="rev-pillar">
+                <div class="rev-pillar-hd">日柱</div>
+                <button type="button" class="rev-box" data-col="day">—</button>
+              </div>
+              <div class="rev-pillar">
+                <div class="rev-pillar-hd">时柱</div>
+                <button type="button" class="rev-box" data-col="hour">—</button>
+              </div>
+            </div>
+            <div id="rev-picker" class="rev-picker">
+            </div>
+            <div id="reverse-result" class="reverse-result"></div>
+          </div>
         </div>
       </div>
 
+        <div class="bazi-card" id="bazi-card">
         <div class="form-row bazi-datetime-row" id="bazi-daterow">
           <div class="dt-inline">
-            <label class="dt-cell"><span class="dt-cap">年</span><select id="bazi-year" aria-label="年"></select></label>
-            <label class="dt-cell"><span class="dt-cap">月</span><select id="bazi-month" aria-label="月"></select></label>
-            <label class="dt-cell"><span class="dt-cap">日</span><select id="bazi-day" aria-label="日"></select></label>
-            <label class="dt-cell"><span class="dt-cap">时辰</span><select id="bazi-shichen" class="dt-shichen" aria-label="时辰"></select></label>
+            <div class="dt-cell dt-date-cell">
+              <span class="dt-cap">出生日期</span>
+              <button type="button" class="dt-date-disp" id="solar-date-disp" aria-label="选择公历出生日期">2026年07月02日</button>
+            </div>
+            <input type="date" id="solar-date" class="dt-date" value="2026-07-02" min="1900-01-01" max="2100-12-31" hidden />
+            <label class="dt-cell dt-shichen-cell"><span class="dt-cap">出生时辰</span><button type="button" class="dt-date-disp" id="bazi-shichen-disp" aria-label="选择出生时辰">午时 11–13点</button><select id="bazi-shichen" class="dt-shichen" hidden></select></label>
           </div>
         </div>
 
-        <div class="form-row bazi-lunar-row" id="bazi-lunar-row" hidden>
-          <label class="lunar-label">出生日期（农历）
-            <div class="lunar-pickers">
-              <button type="button" id="lunar-trigger" class="lunar-trigger" aria-haspopup="true" aria-expanded="false">
-                <span id="lunar-trigger-text">请选择农历日期</span>
-                <span class="lunar-trigger-caret">▾</span>
-              </button>
-              <span class="lunar-time"><select id="lunar-shichen" class="dt-shichen" aria-label="时辰"></select></span>
-
-              <div class="lunar-hidden" hidden>
-                <select id="lunar-year" aria-label="农历年"></select>
-                <select id="lunar-month" aria-label="农历月"></select>
-                <select id="lunar-day" aria-label="农历日"></select>
-              </div>
-
-              <div id="lunar-popup" class="lunar-popup" hidden>
-                <div class="lp-col lp-year-col">
-                  <div class="lp-cap">年</div>
-                  <div class="lp-year-list" id="lp-year-list"></div>
-                </div>
-                <div class="lp-col lp-month-col">
-                  <div class="lp-cap">月</div>
-                  <div class="lp-month-grid" id="lp-month-grid"></div>
-                </div>
-                <div class="lp-col lp-day-col">
-                  <div class="lp-cap">日</div>
-                  <div class="lp-day-grid" id="lp-day-grid"></div>
-                </div>
-                <div class="lp-foot">
-                  <label class="check lunar-leap"><input type="checkbox" id="lunar-leap" /> 闰月</label>
-                  <button type="button" class="btn lunar-popup-ok" id="lunar-popup-ok">确定</button>
-                </div>
-              </div>
-            </div>
-          </label>
+      <div class="form-row bazi-lunar-row" id="bazi-lunar-row" hidden>
+        <div class="dt-inline">
+          <div class="dt-cell dt-date-cell">
+            <span class="dt-cap">出生日期</span>
+            <button type="button" class="dt-date-disp" id="lunar-date-disp" aria-label="选择农历出生日期">2026年07月02日</button>
+          </div>
+          <label class="dt-cell dt-shichen-cell"><span class="dt-cap">出生时辰</span><button type="button" class="dt-date-disp" id="lunar-shichen-disp" aria-label="选择出生时辰">午时 11–13点</button><select id="lunar-shichen" class="dt-shichen" hidden></select></label>
+          <input type="date" id="lunar-date" class="dt-date" value="2026-07-02" min="1900-01-01" max="2100-12-31" hidden />
+          <input type="checkbox" id="lunar-leap" hidden />
         </div>
+      </div>
 
-        <div class="form-row bazi-gender-row">
-          <label class="radio-item"><input type="radio" name="gender" value="male" checked /> 男</label>
-          <label class="radio-item"><input type="radio" name="gender" value="female" /> 女</label>
+        <div class="form-row bazi-opts">
+          <label class="check"><input type="checkbox" id="bazi-truesolar" /> 真太阳时</label>
+          <label class="check lng">
+            <button type="button" class="lng-disp" id="bazi-longitude-disp" aria-label="选择经度城市">选择出生地</button>
+            <select id="bazi-longitude" hidden>
+              <option value="116.4" selected>选择出生地</option>
+              <optgroup label="华北">
+                <option value="116.4">北京</option>
+                <option value="117.2">天津</option>
+                <option value="114.5">石家庄</option>
+                <option value="112.5">太原</option>
+                <option value="111.7">呼和浩特</option>
+              </optgroup>
+              <optgroup label="东北">
+                <option value="123.4">沈阳</option>
+                <option value="125.3">长春</option>
+                <option value="126.6">哈尔滨</option>
+              </optgroup>
+              <optgroup label="华东">
+                <option value="121.5">上海</option>
+                <option value="118.8">南京</option>
+                <option value="120.2">杭州</option>
+                <option value="117.3">合肥</option>
+                <option value="119.3">福州</option>
+                <option value="115.9">南昌</option>
+                <option value="117.0">济南</option>
+                <option value="120.4">青岛</option>
+                <option value="118.1">厦门</option>
+                <option value="121.5">台北</option>
+              </optgroup>
+              <optgroup label="华中">
+                <option value="113.6">郑州</option>
+                <option value="114.3">武汉</option>
+                <option value="113.0">长沙</option>
+              </optgroup>
+              <optgroup label="华南">
+                <option value="113.3">广州</option>
+                <option value="114.1">深圳</option>
+                <option value="108.3">南宁</option>
+                <option value="110.3">海口</option>
+                <option value="114.2">香港</option>
+                <option value="113.5">澳门</option>
+              </optgroup>
+              <optgroup label="西南">
+                <option value="106.5">重庆</option>
+                <option value="104.1">成都</option>
+                <option value="106.7">贵阳</option>
+                <option value="102.7">昆明</option>
+                <option value="91.1">拉萨</option>
+              </optgroup>
+              <optgroup label="西北">
+                <option value="108.9">西安</option>
+                <option value="103.8">兰州</option>
+                <option value="101.8">西宁</option>
+                <option value="106.3">银川</option>
+                <option value="87.6">乌鲁木齐</option>
+              </optgroup>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="bazi-zi" /> 早夜子时</label>
         </div>
         <div class="bazi-submit-row">
-          <details class="bazi-advanced">
-            <summary>高级选项</summary>
-            <div class="form-row bazi-opts">
-              <div class="bazi-ts-lng">
-                <label class="check"><input type="checkbox" id="bazi-truesolar" /> 真太阳时（按出生地经度校正）</label>
-                <label class="check lng">出生地
-                <select id="bazi-longitude">
-                  <optgroup label="华北">
-                    <option value="116.4" selected>北京 116.4°E</option>
-                    <option value="117.2">天津 117.2°E</option>
-                    <option value="114.5">石家庄 114.5°E</option>
-                    <option value="112.5">太原 112.5°E</option>
-                    <option value="111.7">呼和浩特 111.7°E</option>
-                  </optgroup>
-                  <optgroup label="东北">
-                    <option value="123.4">沈阳 123.4°E</option>
-                    <option value="125.3">长春 125.3°E</option>
-                    <option value="126.6">哈尔滨 126.6°E</option>
-                  </optgroup>
-                  <optgroup label="华东">
-                    <option value="121.5">上海 121.5°E</option>
-                    <option value="118.8">南京 118.8°E</option>
-                    <option value="120.2">杭州 120.2°E</option>
-                    <option value="117.3">合肥 117.3°E</option>
-                    <option value="119.3">福州 119.3°E</option>
-                    <option value="115.9">南昌 115.9°E</option>
-                    <option value="117.0">济南 117.0°E</option>
-                    <option value="120.4">青岛 120.4°E</option>
-                    <option value="118.1">厦门 118.1°E</option>
-                    <option value="121.5">台北 121.5°E</option>
-                  </optgroup>
-                  <optgroup label="华中">
-                    <option value="113.6">郑州 113.6°E</option>
-                    <option value="114.3">武汉 114.3°E</option>
-                    <option value="113.0">长沙 113.0°E</option>
-                  </optgroup>
-                  <optgroup label="华南">
-                    <option value="113.3">广州 113.3°E</option>
-                    <option value="114.1">深圳 114.1°E</option>
-                    <option value="108.3">南宁 108.3°E</option>
-                    <option value="110.3">海口 110.3°E</option>
-                    <option value="114.2">香港 114.2°E</option>
-                    <option value="113.5">澳门 113.5°E</option>
-                  </optgroup>
-                  <optgroup label="西南">
-                    <option value="106.5">重庆 106.5°E</option>
-                    <option value="104.1">成都 104.1°E</option>
-                    <option value="106.7">贵阳 106.7°E</option>
-                    <option value="102.7">昆明 102.7°E</option>
-                    <option value="91.1">拉萨 91.1°E</option>
-                  </optgroup>
-                  <optgroup label="西北">
-                    <option value="108.9">西安 108.9°E</option>
-                    <option value="103.8">兰州 103.8°E</option>
-                    <option value="101.8">西宁 101.8°E</option>
-                    <option value="106.3">银川 106.3°E</option>
-                    <option value="87.6">乌鲁木齐 87.6°E</option>
-                  </optgroup>
-                </select> °E
-                </label>
-              </div>
-              <label class="check"><input type="checkbox" id="bazi-zi" /> 早晚子时（夜子时归次日）</label>
-            </div>
-          </details>
+          <span class="dt-gender">
+            <label class="radio-item"><input type="radio" name="gender" value="male" checked /> 男</label>
+            <label class="radio-item"><input type="radio" name="gender" value="female" /> 女</label>
+          </span>
           <button class="btn-bazi" id="bazi-btn">排盘</button>
         </div>
-        <div id="bazi-head-slot"></div>
+        </div><!-- /#bazi-card -->
+      </div>
+
+      <div class="bazi-result-head" id="baziResultHead">
+        <div class="bazi-head-card">
+          <div class="date-row">
+            <div class="bazi-date-label" id="baziDateLabel"></div>
+            <button type="button" class="head-stick-lock" id="headStickLock" aria-label="切换四柱排盘是否随页面滚动">🔒</button>
+          </div>
+          <div id="bazi-head-slot"></div>
+        </div>
       </div>
 
       <div id="bazi-result" class="bazi-result"></div>
-    </section>
-
-    <!-- ===================== 万年历 ===================== -->
-    <section id="calendar" class="panel">
-      <h2>万年历</h2>
-      <div class="cal-toolbar">
-        <div class="form-row cal-controls">
-          <button class="btn btn-ghost cal-nav-btn" id="cal-prev" aria-label="上一月">‹</button>
-          <div class="cal-picker">
-            <button class="lunar-trigger cal-ym" id="cal-ym" aria-haspopup="true" aria-expanded="false">
-              <span id="cal-ym-label">2026年7月</span><span class="lunar-trigger-caret caret">▾</span>
-            </button>
-            <div class="lunar-popup cal-popup" id="cal-popup" hidden>
-              <div class="lp-col">
-                <div class="lp-cap">年</div>
-                <div class="lp-year-list" id="cal-year-list"></div>
-              </div>
-              <div class="lp-col">
-                <div class="lp-cap">月</div>
-                <div class="lp-month-grid" id="cal-month-grid"></div>
-              </div>
-            </div>
+      <button type="button" class="bazi-fab" id="bazi-fab" aria-label="排盘方式">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <rect x="3" y="3" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="13" y="3" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="3" y="13" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="13" y="13" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        </svg>
+      </button>
+      <div class="bazi-entry-mask" id="bazi-entry-sheet" hidden>
+        <div class="bazi-entry-panel">
+          <div class="bazi-entry-grip"></div>
+          <div class="seg-row" id="bazi-caltype-row">
+            <button type="button" class="seg" id="bazi-entry-cal">出生日期</button>
+            <button type="button" class="seg" id="reverse-toggle" aria-expanded="false">四柱反推</button>
+            <button type="button" class="seg hist-btn" id="history-toggle" aria-expanded="false">历史记录</button>
           </div>
-          <button class="btn btn-ghost cal-nav-btn" id="cal-next" aria-label="下一月">›</button>
-          <button class="btn btn-ghost" id="cal-today">回到今天</button>
-          <select id="cal-year" hidden></select>
-          <select id="cal-month" hidden></select>
         </div>
       </div>
-      <div class="cal-card">
-        <div id="cal-grid" class="cal-grid"></div>
+    </section>
+
+    <!-- 年月日滚动选择器 -->
+    <div class="date-picker-mask" id="date-picker-mask" hidden>
+      <div class="date-picker-sheet" id="date-picker-sheet" role="dialog" aria-modal="true">
+        <div class="dp-bar">
+          <button type="button" class="dp-cancel" id="dp-cancel">取消</button>
+          <span class="dp-title" id="dp-title">选择出生日期</span>
+          <button type="button" class="dp-confirm" id="dp-confirm">确定</button>
+        </div>
+        <div class="dp-birth-opts" id="dp-birth-opts">
+          <div class="dp-opt-row dp-row-left">
+            <span class="dp-opt-cap">性别</span>
+            <span class="dt-gender">
+              <label class="radio-item"><input type="radio" name="dp-gender" value="male" /> 男</label>
+              <label class="radio-item"><input type="radio" name="dp-gender" value="female" /> 女</label>
+            </span>
+          </div>
+          <div class="dp-opt-row dp-row-spread">
+            <label class="check"><input type="checkbox" id="dp-truesolar" /> 真太阳时</label>
+            <button type="button" class="lng-disp" id="dp-lng-disp" aria-label="选择经度城市">选择出生地</button>
+            <label class="check"><input type="checkbox" id="dp-zi" /> 早夜子时</label>
+          </div>
+        </div>
+        <div class="dp-caltype-row seg-row" id="dp-caltype-row" hidden>
+          <button type="button" class="seg on" data-caltype="solar">新历</button>
+          <button type="button" class="seg" data-caltype="lunar">农历</button>
+        </div>
+        <div class="dp-cols" id="dp-cols">
+          <div class="dp-col" data-unit="year"><div class="dp-col-inner" id="dp-year-inner"></div></div>
+          <div class="dp-col" data-unit="month"><div class="dp-col-inner" id="dp-month-inner"></div></div>
+          <div class="dp-col" data-unit="day"><div class="dp-col-inner" id="dp-day-inner"></div></div>
+          <div class="dp-col" data-unit="hour"><div class="dp-col-inner" id="dp-hour-inner"></div></div>
+          <div class="dp-col" data-unit="minute"><div class="dp-col-inner" id="dp-minute-inner"></div></div>
+        </div>
+        <div class="dp-leap" id="dp-leap-wrap" hidden>
+          <label class="check"><input type="checkbox" id="dp-leap" /> 闰月（该年此月无闰月时不可用）</label>
+        </div>
       </div>
-      <h3 class="hl-title">当日黄历<span id="hl-date-inline" class="hl-date-inline"></span><span id="hl-lunar-inline" class="hl-lunar-inline"></span></h3>
-      <div id="huangli-detail" class="huangli-detail"></div>
+    </div>
+
+
+
+    <!-- 经度城市选择：省→市/区县 二级联动 -->
+    <div class="date-picker-mask" id="lng-picker-mask" hidden>
+      <div class="date-picker-sheet" id="lng-picker-sheet" role="dialog" aria-modal="true">
+        <div class="lng-cascade">
+          <div class="lng-prov" id="lng-prov"></div>
+          <div class="lng-loc" id="lng-loc"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== 黄历 ===================== -->
+    <section id="calendar" class="panel">
+      <div class="cal-card cal-shell">
+        <div class="cal-toolbar">
+          <div class="form-row cal-controls">
+            <button class="btn btn-ghost cal-nav-btn" id="cal-prev" aria-label="上一月">‹</button>
+            <div class="cal-picker">
+              <button class="lunar-trigger cal-ym" id="cal-ym" aria-haspopup="true" aria-expanded="false">
+                <span id="cal-ym-label">2026年7月</span><span class="lunar-trigger-caret caret">▾</span>
+              </button>
+              <div class="lunar-popup cal-popup" id="cal-popup" hidden>
+                <div class="lp-col">
+                  <div class="lp-cap">年</div>
+                  <div class="lp-year-list" id="cal-year-list"></div>
+                </div>
+                <div class="lp-col">
+                  <div class="lp-cap">月</div>
+                  <div class="lp-month-grid" id="cal-month-grid"></div>
+                </div>
+              </div>
+            </div>
+            <button class="btn btn-ghost cal-nav-btn" id="cal-next" aria-label="下一月">›</button>
+            <button class="btn btn-ghost" id="cal-today">回到今天</button>
+            <select id="cal-year" hidden></select>
+            <select id="cal-month" hidden></select>
+          </div>
+        </div>
+        <div id="cal-grid" class="cal-grid"></div>
+        <div class="cal-divider"></div>
+        <h3 class="hl-title">当日黄历<span id="hl-date-inline" class="hl-date-inline"></span><span id="hl-lunar-inline" class="hl-lunar-inline"></span></h3>
+        <div id="huangli-detail" class="hl-body"></div>
+      </div>
     </section>
 
     <!-- ===================== 古籍收集 ===================== -->
     <section id="books" class="panel">
-      <div id="books-quote" class="books-quote"></div>
       <div class="books-toolbar">
         <div class="books-chips" id="books-chips"></div>
         <input type="search" id="books-search" class="books-search" placeholder="搜索书名 / 作者…" />
@@ -237,85 +347,174 @@
     <!-- ===================== 数理分析 ===================== -->
     <section id="math" class="panel">
       <div class="subtabs" id="math-subtabs">
-        <button class="subtab active" data-sub="bazi-math">八字数理</button>
-        <button class="subtab" data-sub="number-math">常见数字</button>
-        <button class="subtab" data-sub="liushi">数理详表</button>
+        <button class="subtab active" data-sub="number-math">数字能量</button>
+        <button class="subtab" data-sub="meihua">梅花易数</button>
       </div>
 
-      <div id="bazi-math" class="subpanel active">
-        <p class="hint">基于上方「八字排盘」结果，展示天干地支数理、命局总理数、四柱纳音与喜用神联动。</p>
-        <div id="bazi-math-out" class="math-out"></div>
-      </div>
-
-
-      <div id="number-math" class="subpanel">
-        <p class="hint">数字五行数理：输入号码即按「数字五行（1,2木 / 3,4火 / 5,6土 / 7,8金 / 9,0水）」与「八十一数理」自动测算，并可依号码起梅花易数卦。</p>
-        <div class="form-row num-row">
-          <label>号码（身份证 / 手机 / 车牌 / 门牌）
-            <input type="text" id="num-value" placeholder="输入号码" />
-          </label>
+      <div id="number-math" class="subpanel active">
+        <div class="num-card">
+          <div class="nb-title">请输入分析号码<span class="nb-sub">（结合八字喜用，选填更精准）</span></div>
+          <div class="num-input-row">
+            <input type="text" id="num-value" class="num-value-input" placeholder="手机 / 车牌 / 身份证 / 门牌，如 138…" />
+          </div>
+          <div class="nb-opts num-bazi-opt">
+            <div class="num-bazi-line">
+              <label class="check num-use-bazi-label"><input type="checkbox" id="num-use-bazi" /> 结合八字喜用</label>
+              <button type="button" class="num-gen-btn" id="num-gen-btn">✨ 生成吉祥号码</button>
+            </div>
+            <button type="button" id="num-birth-btn" class="nb-datetime-btn" hidden>请选择出生日期</button>
+          </div>
+          <div id="num-gen-out" class="num-gen-out"></div>
         </div>
         <div id="number-math-out" class="math-out"></div>
       </div>
 
-      <div id="liushi" class="subpanel">
-        <p class="hint">八十一数理全表（姓名学五格 / 数字数理共用）。点「姓名数理」或「常见数字」测算时引用的即此表。</p>
-        <div id="liushi-out" class="math-out"></div>
+      <div id="meihua" class="subpanel">
+        <div class="form-row num-row">
+          <label>起卦数字（任意数字，如手机号、时间、随心数）
+        <input type="text" id="meihua-value" placeholder="输入数字" />
+      </label>
+    </div>
+    <div id="meihua-out" class="math-out"></div>
       </div>
-
-    <p class="math-disclaimer">温馨提示：数理分析（姓名五格、八十一数理、数字五行、梅花易数等）源于传统民俗与姓名学，仅供传统文化娱乐参考，不构成任何人生、投资或决策依据。</p>
     </section>
 
     <section id="name" class="panel">
-      <p class="hint">输入姓名，自动按康熙笔画计算五格数理（天格 / 人格 / 地格 / 外格 / 总格）、各格五行与八十一数理吉凶。</p>
-      <div class="form-row">
-        <label>姓氏
-          <input type="text" id="name-surname" maxlength="4" placeholder="如董" />
-        </label>
-        <label>名字
-          <input type="text" id="name-given" maxlength="4" placeholder="如举文" />
-        </label>
-        <label class="check">
-          <input type="checkbox" id="name-compound" /> 复姓
-        </label>
+      <div class="name-birth">
+        <div class="nb-title">起名信息<span class="nb-sub">（结合八字喜用神，选填更精准）</span></div>
+        <div class="nb-name-row">
+          <label class="nb-field nb-f-surname"><span>姓氏</span><input type="text" id="name-surname" maxlength="4" placeholder="简" /></label>
+          <label class="nb-field nb-f-given"><span>名字</span><input type="text" id="name-given" maxlength="4" placeholder="策集" /></label>
+        </div>
+        <div class="name-stroke-row" id="name-stroke-row">
+          <span class="nsr-label">笔画微调（缺字/错笔时按康熙笔画手填，留空则自动取字典）</span>
+          <div id="name-stroke-override" class="nsr-inputs"></div>
+        </div>
+        <label class="check nb-use-bazi"><input type="checkbox" id="name-use-bazi" checked /> 结合八字喜用</label>
+        <div class="nb-row">
+          <button type="button" id="name-birth-btn" class="nb-datetime-btn">请选择出生时间（性别在时间滚轮中设置）</button>
+        </div>
+        <p class="nb-tip">不填则仅作五格三才分析；填公历出生时间后自动排八字取喜用神，依五行补益起名。</p>
       </div>
-      <div class="name-stroke-row">
-        <span class="nsr-label">笔画微调（缺字/错笔时按康熙笔画手填，留空则自动取字典）</span>
-        <div id="name-stroke-override" class="nsr-inputs"></div>
-      </div>
+      <!-- 综合评分：紧贴「起名信息」，专为"已有名字"解析；置于候选生成之前，避免被候选列表挤到页面底部 -->
       <div id="name-math-out" class="math-out"></div>
+      <div class="name-gen">
+        <div class="ng-head">智能起名 <span class="ng-sub">（按喜用神 · 五格三才 · 生肖喜忌筛选评分）</span></div>
+        <div class="ng-row">
+          <span class="name-count-radios" id="name-count-radios">
+            <label class="radio-item"><input type="radio" name="name-count" value="2" checked /> 双字名</label>
+            <label class="radio-item"><input type="radio" name="name-count" value="1" /> 单字名</label>
+          </span>
+          <button type="button" id="name-generate" class="ng-btn">✨ 生成候选名字</button>
+        </div>
+        <p class="nb-tip">点生成候选名字，将依据姓氏、性别与八字喜用神（未填出生信息则按五格三才与生肖喜忌）从精选字库组合候选，按综合评分排序。</p>
+        <div id="name-candidates" class="math-out"></div>
+      </div>
     </section>
 
+
     <section id="luopan" class="panel">
-      <p class="hint">风水罗盘用法：点「启动指南针」，将手机平放。红色<b>天心十道</b>十字线固定不动（对齐建筑测定坐向）；<b>磁针始终指向南北</b>（白头朝子·红头朝午），随手机转动而旋转，并带动盘面使「子午」自动对准磁针。手持手机正对的方向即<b>朝向</b>。也可点二十四山 / 八卦看详情。外圈为<b>周天 360°（每 5° 标注）</b>。</p>
       <div class="luopan-wrap">
-        <div class="luopan-stage">
-          <span id="luopan-heading" class="lp-heading">朝向：—</span>
+        <div class="luopan-col">
           <div class="lp-pointer" aria-hidden="true">▲ 向</div>
-          <div id="luopan-out" class="luopan-out"></div>
-          <div class="lp-cross" aria-hidden="true"></div>
-          <div class="lp-tianchi" aria-hidden="true">
-            <svg viewBox="0 0 160 160">
-              <circle class="tc-pool" cx="80" cy="80" r="70"/>
-              <line class="tc-zw" x1="80" y1="14" x2="80" y2="146"/>
-              <line class="tc-mw" x1="14" y1="80" x2="146" y2="80"/>
-              <polygon class="tc-n" points="80,24 78.5,80 81.5,80"/>
-              <polygon class="tc-s" points="80,136 78.5,80 81.5,80"/>
-              <circle class="tc-pivot" cx="80" cy="80" r="3.5"/>
-              <text class="tc-mz" x="80" y="30">子</text>
-              <text class="tc-mz" x="80" y="142">午</text>
-            </svg>
+          <span id="luopan-heading" class="lp-heading">朝向：—</span>
+          <div class="luopan-stage">
+            <div id="luopan-out" class="luopan-out"></div>
+            <div class="lp-cross" aria-hidden="true"></div>
+            <div class="lp-tianchi" aria-hidden="true">
+              <svg viewBox="0 0 160 160">
+                <circle class="tc-pool" cx="80" cy="80" r="70"/>
+                <line class="tc-zw" x1="80" y1="14" x2="80" y2="146"/>
+                <line class="tc-mw" x1="14" y1="80" x2="146" y2="80"/>
+                <polygon class="tc-n" points="80,24 78.5,80 81.5,80"/>
+                <polygon class="tc-s" points="80,136 78.5,80 81.5,80"/>
+                <circle class="tc-pivot" cx="80" cy="80" r="3.5"/>
+                <text class="tc-mz" x="80" y="30">子</text>
+                <text class="tc-mz" x="80" y="142">午</text>
+              </svg>
+            </div>
           </div>
         </div>
         <div class="luopan-side">
           <div class="luopan-bar">
             <button class="btn" id="luopan-compass-btn">启动指南针</button>
-            <div id="luopan-readout" class="luopan-readout-inline"></div>
           </div>
-          <div id="luopan-info" class="luopan-info"></div>
+          <div class="luopan-info">
+            <div id="luopan-readout" class="luopan-readout-inline"></div>
+            <div id="luopan-info-body" class="luopan-info-body"></div>
+          </div>
         </div>
       </div>
     </section>
+    <section id="about" class="panel">
+      <div class="about-card">
+        <div class="about-live" id="about-live">
+          <div class="about-live-hd">
+            <span class="about-live-title">观看直播</span>
+            <span class="live-badge"><i class="live-dot"></i> LIVE</span>
+          </div>
+          <div class="about-live-row">
+            <input type="text" id="live-url" class="about-live-input" placeholder="直播流地址（.m3u8 / .mp4）" value="https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" />
+            <button type="button" class="about-live-btn" id="live-play">进入直播间</button>
+          </div>
+          <div class="live-stage" id="live-stage">
+              <div class="live-notice" id="live-notice">
+                <span class="live-notice-icon" aria-hidden="true">📢</span>
+                <span class="live-notice-text" id="live-notice-text">直播内容以实际画面为准，请文明互动、理性发言</span>
+                <button type="button" class="live-notice-edit" id="live-notice-edit" aria-label="编辑直播提示">✎</button>
+              </div>
+              <div class="live-notice-editor" id="live-notice-editor">
+                <input type="text" class="live-notice-input" id="live-notice-input" placeholder="输入直播提示内容" maxlength="60" />
+                <input type="password" class="live-notice-pass" id="live-notice-pass" placeholder="权限密码" maxlength="20" />
+                <button type="button" class="live-notice-save" id="live-notice-save">保存</button>
+                <button type="button" class="live-notice-cancel" id="live-notice-cancel">取消</button>
+              </div>
+              <div class="live-video-box">
+                <video id="live-video" class="about-live-video" controls playsinline></video>
+                <div class="danmaku-layer" id="danmaku"></div>
+                <button type="button" class="live-fs-btn" id="live-fs" aria-label="全屏">⛶</button>
+              </div>
+              <div class="about-live-chat" id="live-chat">
+              <div class="chat-list" id="chat-list"></div>
+              <div class="chat-row">
+                <button type="button" class="chat-emoji" id="chat-emoji" aria-label="表情">😊</button>
+                <input type="text" id="chat-input" class="chat-input" placeholder="和大家聊聊…" maxlength="120" />
+                <button type="button" id="chat-send" class="chat-send">发送</button>
+                <div class="emoji-pop" id="emoji-pop"></div>
+              </div>
+              <div class="name-edit-pop" id="name-edit-pop">
+                <input type="text" id="name-edit-input" class="name-edit-input" placeholder="新昵称" maxlength="20" />
+                <button type="button" id="name-edit-ok" class="name-edit-btn name-edit-ok">确定</button>
+                <button type="button" id="name-edit-cancel" class="name-edit-btn name-edit-cancel">取消</button>
+              </div>
+            </div>
+          </div>
+          <div class="about-live-status" id="live-status"></div>
+        </div>
+        <div class="about-contact">
+          <div class="about-qr-wrap" id="about-qr-wrap">
+            <img id="about-qr" class="about-qr" src="wechat-qr.png" alt="微信二维码" />
+            <span>微信扫一扫联系</span>
+          </div>
+          <div class="about-contact-side">
+            <div class="about-brand">
+              <img class="about-seal" src="seal.png" alt="简策集" />
+              <h2>简策集</h2>
+            </div>
+            <button class="btn btn-copy" id="about-share" type="button">
+              <span>分享给好友</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>以上命理分析仅供传统文化娱乐参考，不作为任何人生决策依据。</span>
+      <div class="about-meta" id="footer-about-meta" style="display:none;">
+        <span class="about-meta-label">Version</span><b id="about-version">—</b>
+      </div>
+    </footer>
   </main>
 
   <nav class="tabs" id="tabs">
@@ -343,25 +542,609 @@
       <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="12,7 13.5,12 12,17 10.5,12" fill="currentColor" stroke="none"/></svg>
       <span>罗盘</span>
     </button>
+    <button class="tab" data-tab="about">
+      <svg class="tab-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+      <span>关于</span>
+    </button>
   </nav>
 
-  <footer class="site-footer">
-    <span>本地离线运行 · 数据：jjonline calendar.js（1900–2100 农历表）</span>
-  </footer>
+  <!-- 通用确认弹层（替代原生 confirm，风格与 App 一致） -->
+  <div id="app-confirm-overlay" class="app-confirm-overlay" hidden>
+    <div class="app-confirm-card">
+      <div class="app-confirm-msg" id="app-confirm-msg">确定执行此操作？</div>
+      <div class="app-confirm-btns">
+        <button type="button" class="app-confirm-btn cancel" id="app-confirm-cancel">取消</button>
+        <button type="button" class="app-confirm-btn ok" id="app-confirm-ok">确认</button>
+      </div>
+    </div>
+  </div>
 
-  <script src="calendar.js"></script>
-  <script src="reverse-core.js"></script>
-  <script src="app.js"></script>
+  <script src="calendar.js?v=d07290c"></script>
+  <script src="reverse-core.js?v=d07290c"></script>
+  <script src="books-data.js?v=d07290c"></script>
+  <script src="engine-core.js?v=f3cf018"></script>
+  <script src="app.js?v=f3cf018"></script>
   <script>
-    // 仅在「本地 PWA」模式注册 Service Worker 以启用离线缓存；
-    // 云端壳(?shell=)与公共 CDN(jsDelivr) 远程加载时不注册，保证刷新即取到最新内容
-    var _noSW = new URLSearchParams(location.search).has('shell')
-              || location.hostname.indexOf('jsdelivr') >= 0;
-    if ('serviceWorker' in navigator && !_noSW) {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js').catch(function () {});
+    // 彻底移除 Service Worker：Capacitor 内置资源经本地 http server 提供、始终在线，
+    // SW 缓存只会制造改了源码却吐旧页面的钉子户问题（多次真机改样式不生效的根因）。
+    // 故每次启动注销所有已注册 SW 并清空缓存，页面直接由本地 server 提供最新文件。
+    (function () {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (r) { try { r.unregister(); } catch (e) {} });
+        }).catch(function () {});
+      }
+      if (window.caches && caches.keys) {
+        caches.keys().then(function (keys) {
+          keys.forEach(function (k) { try { caches.delete(k); } catch (e) {} });
+        }).catch(function () {});
+      }
+    })();
+  </script>
+  <script>
+  (function(){
+    // iframe 端（editor.html 内的手机屏）：仅接收父页发来的主题并应用到本页自身 <head>，
+    // 选择元件模式下：点选控件 → 高亮 + 8 向拖拽手柄 / 直接拖动元件本体，所见即所得；
+    // 拖动结束把最终尺寸回传父页面板用于固化。不渲染任何滑块 UI。
+    var params = new URLSearchParams(location.search);
+    if(!params.has('editor')) return;   // 普通模式完全不加载编辑器逻辑
+
+    function applyTheme(css){
+      var head = document.head || document.getElementsByTagName('head')[0];
+      if(!head) return;
+      var st = document.getElementById('live-theme');
+      if(!st){ st = document.createElement('style'); st.id = 'live-theme'; head.appendChild(st); }
+      st.textContent = css || '';
+    }
+
+    var selectMode = false, selectedEl = null, dragLayer = null, handles = {};
+    function getSelector(el){
+      if(el.id) return '#'+el.id;
+      if(el.className && typeof el.className==='string' && el.className.trim()) return '.'+el.className.trim().split(/\s+/)[0];
+      return el.tagName.toLowerCase();
+    }
+    function ensureLayer(){
+      if(dragLayer) return dragLayer;
+      dragLayer = document.createElement('div');
+      dragLayer.style.cssText = 'position:fixed;inset:0;z-index:999999;pointer-events:none;';
+      document.body.appendChild(dragLayer);
+      return dragLayer;
+    }
+    function clearHandles(){ if(dragLayer) dragLayer.innerHTML = ''; handles = {}; }
+    function cursorFor(d){ var m={n:'ns-resize',s:'ns-resize',e:'ew-resize',w:'ew-resize',ne:'nesw-resize',nw:'nwse-resize',se:'nwse-resize',sw:'nesw-resize'}; return m[d]; }
+    function positionHandles(el){
+      if(!el) return;
+      var r = el.getBoundingClientRect(), sz = 14;
+      var pts = { n:[r.left+r.width/2,r.top], s:[r.left+r.width/2,r.bottom], e:[r.right,r.top+r.height/2], w:[r.left,r.top+r.height/2], ne:[r.right,r.top], nw:[r.left,r.top], se:[r.right,r.bottom], sw:[r.left,r.bottom] };
+      Object.keys(pts).forEach(function(d){
+        var p = pts[d], h = handles[d];
+        if(!h){ h = document.createElement('div'); h.className='be-handle'; h.style.cssText='position:fixed;width:'+sz+'px;height:'+sz+'px;background:#c0392b;border:2px solid #fff;border-radius:3px;transform:translate(-50%,-50%);pointer-events:auto;z-index:1000000;'; h.dataset.dir=d; dragLayer.appendChild(h); /* 按下时实时读当前选中元件，避免闭包锁定第一次选中的元件 */ h.addEventListener('pointerdown', function(ev){ if(selectedEl) startResize(ev, selectedEl, d); }); handles[d]=h; }
+        h.style.left = p[0]+'px'; h.style.top = p[1]+'px'; h.style.cursor = cursorFor(d);
       });
     }
+    function reportSelected(el){
+      var cs = getComputedStyle(el);
+      var cur = { sel:getSelector(el),
+        width:el.offsetWidth, height:el.offsetHeight,
+        fontSize:Math.round(parseFloat(cs.fontSize)||0),
+        padding:Math.round(parseFloat(cs.paddingTop)||0),
+        marginLeft:Math.round(parseFloat(cs.marginLeft)||0),
+        marginRight:Math.round(parseFloat(cs.marginRight)||0),
+        marginTop:Math.round(parseFloat(cs.marginTop)||0),
+        marginBottom:Math.round(parseFloat(cs.marginBottom)||0),
+        borderRadius:Math.round(parseFloat(cs.borderRadius)||0) };
+      if(parent && parent!==window) parent.postMessage({type:'be-selected', cur:cur}, '*');
+      return cur;
+    }
+    function selectEl(t){
+      if(selectedEl && selectedEl!==t) selectedEl.style.outline='';
+      selectedEl = t;
+      t.style.outline = '3px solid #c0392b';
+      ensureLayer(); positionHandles(t);
+      reportSelected(t);
+    }
+    function deselect(){
+      if(selectedEl) selectedEl.style.outline='';
+      selectedEl = null; clearHandles();
+    }
+    function startResize(ev, el, dir){
+      ev.preventDefault(); ev.stopPropagation();
+      var cs = getComputedStyle(el);
+      var st = { w:el.offsetWidth, h:el.offsetHeight, ml:parseFloat(cs.marginLeft)||0, mt:parseFloat(cs.marginTop)||0 };
+      el.style.boxSizing='border-box'; el.style.maxWidth='none'; el.style.flex='none'; el.style.minWidth='0';
+      var sx = ev.clientX, sy = ev.clientY;
+      function mv(e){
+        var dx = e.clientX-sx, dy = e.clientY-sy;
+        if(dir.indexOf('e')>=0) el.style.width = Math.max(16, st.w+dx)+'px';
+        if(dir.indexOf('w')>=0){ el.style.width = Math.max(16, st.w-dx)+'px'; el.style.marginLeft = (st.ml+dx)+'px'; }
+        if(dir.indexOf('s')>=0) el.style.height = Math.max(12, st.h+dy)+'px';
+        if(dir.indexOf('n')>=0){ el.style.height = Math.max(12, st.h-dy)+'px'; el.style.marginTop = (st.mt+dy)+'px'; }
+        positionHandles(el);
+      }
+      function up(){
+        document.removeEventListener('pointermove', mv);
+        document.removeEventListener('pointerup', up);
+        if(parent && parent!==window) parent.postMessage({type:'be-update', cur:reportSelected(el)}, '*');
+      }
+      document.addEventListener('pointermove', mv);
+      document.addEventListener('pointerup', up);
+    }
+    // 点选元件
+    document.addEventListener('click', function(e){
+      if(!selectMode) return;
+      var t = e.target;
+      if(!t || t===document.documentElement || t===document.body) return;
+      if(t.classList && t.classList.contains('be-handle')) return;
+      e.preventDefault(); e.stopPropagation();
+      selectEl(t);
+    }, true);
+    // 拖动元件本体 → 用 margin 微调位置（阈值区分点选与拖动）
+    document.addEventListener('pointerdown', function(ev){
+      if(!selectMode || !selectedEl) return;
+      if(ev.target===selectedEl || selectedEl.contains(ev.target)){
+        if(ev.target.classList && ev.target.classList.contains('be-handle')) return;
+        var cs = getComputedStyle(selectedEl);
+        var st = { ml:parseFloat(cs.marginLeft)||0, mt:parseFloat(cs.marginTop)||0 };
+        var sx = ev.clientX, sy = ev.clientY, moved = false;
+        function mv(e){
+          var dx = e.clientX-sx, dy = e.clientY-sy;
+          if(!moved && Math.abs(dx)<4 && Math.abs(dy)<4) return;
+          moved = true; e.preventDefault();
+          selectedEl.style.marginLeft = (st.ml+dx)+'px';
+          selectedEl.style.marginTop = (st.mt+dy)+'px';
+          positionHandles(selectedEl);
+        }
+        function up(){
+          document.removeEventListener('pointermove', mv);
+          document.removeEventListener('pointerup', up);
+          if(moved && parent && parent!==window) parent.postMessage({type:'be-update', cur:reportSelected(selectedEl)}, '*');
+        }
+        document.addEventListener('pointermove', mv);
+        document.addEventListener('pointerup', up);
+      }
+    }, true);
+    // 滚动时手柄跟随元件
+    document.addEventListener('scroll', function(){ if(selectedEl) positionHandles(selectedEl); }, true);
+
+    window.addEventListener('message', function(e){
+      var d = e.data; if(!d) return;
+      if(d.type==='be-theme'){ applyTheme(d.css); }
+      else if(d.type==='be-enter-select'){
+        selectMode = !!d.on;
+        if(!selectMode) deselect();
+      }
+      else if(d.type==='be-clear'){
+        if(selectedEl){ ['width','height','marginLeft','marginTop','marginRight','marginBottom','padding','fontSize','borderRadius'].forEach(function(p){ selectedEl.style[p]=''; }); reportSelected(selectedEl); }
+      }
+    });
+  })();
+  </script>
+
+  <!-- ===================== 无感更新（OTA · 自托管） ===================== -->
+  <!-- 仅在原生 APP 内运行：比对包内 version.json 的 buildHash 与公开仓 manifest，
+       不同则后台下载新资源包并静默切换；平时浏览器/编辑器预览不触发。 -->
+  <script>
+  (function(){
+    // 诊断状态写到全局，角标脚本会读出显示（用户开 App 截图即知 OTA 卡在哪一步）
+    function diag(s){ try { window.__otaDiag = s; } catch(e){} }
+    window.__otaDiag = 'OTA脚本已加载'; // 第一行就置位，只要脚本解析必能显示
+    try {
+      var cap = window.Capacitor;
+      // 有些 WebView Capacitor 注入晚，这里先判断一次；若还没注入则等轮询
+      if (cap && cap.isNativePlatform && cap.isNativePlatform()) {
+        start();
+      } else {
+        diag('等待Capacitor...');
+        var wait = 0;
+        var timer = setInterval(function(){
+          wait += 200;
+          var cap2 = window.Capacitor;
+          if (cap2 && cap2.isNativePlatform && cap2.isNativePlatform()) {
+            clearInterval(timer);
+            start();
+          } else if (wait >= 5000) {
+            clearInterval(timer);
+            diag('web');
+          }
+        }, 200);
+      }
+        function start(){
+          if (window.__otaPaintKick) window.__otaPaintKick(); // 热更开始：唤醒角标 250ms 轮询（无该函数时自动降级）
+          var cap = window.Capacitor;
+          var Updater = (window.CapacitorUpdater) || (cap.Plugins && cap.Plugins.CapacitorUpdater);
+          if (!Updater) {
+            // 启动过早，CapacitorUpdater 插件尚未注入：轮询等待，就绪后自动继续检查（避免"无插件"静默跳过自动更新）
+            diag('等待Updater...');
+            var w = 0;
+            var tw = setInterval(function(){
+              w += 200;
+              var U2 = (window.CapacitorUpdater) || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater);
+              if (U2) { clearInterval(tw); start(); }
+              else if (w >= 8000) { clearInterval(tw); diag('插件未就绪'); }
+            }, 200);
+            return;
+          }
+        var REPO = 'DJW0420613/jianceji-ota';
+        // 拉 manifest 的源：国内镜像前置（ghproxy.net / gh.llkk.cc / hub.gitmirror.com 直连 raw.githubusercontent，永远鲜活，且三者分属不同运营商互为冗余），
+        // fastly/cdn.jsdelivr 的 @main 仅作最后兜底（注：jsDelivr 对分支缓存陈旧，可能静默停更，故仅兜底）
+        // 已摘除：raw.gitmirror.com、mirror.ghproxy.com（实测失效）；ghproxy.com 据项目经验亦死，禁用。
+        var SRC = [
+          'https://ghproxy.net/https://raw.githubusercontent.com/' + REPO + '/main/',
+          'https://gh.llkk.cc/https://raw.githubusercontent.com/' + REPO + '/main/',
+          'https://hub.gitmirror.com/https://raw.githubusercontent.com/' + REPO + '/main/',
+          'https://fastly.jsdelivr.net/gh/' + REPO + '@main/',
+          'https://cdn.jsdelivr.net/gh/' + REPO + '@main/'
+        ];
+        function getJSON(u, cb){
+          try {
+            var x = new XMLHttpRequest();
+            x.open('GET', u, true);
+            try { x.timeout = 8000; } catch(e){}
+            x.onreadystatechange = function(){
+              if (x.readyState === 4) {
+                var o = null;
+                try { o = x.status === 200 ? JSON.parse(x.responseText) : null; } catch(e){ o = null; }
+                cb(o, x.status);
+              }
+            };
+            x.ontimeout = function(){ cb(null, 'timeout'); };
+            x.onerror = function(){ cb(null, 'error'); };
+            x.send();
+          } catch(e){ cb(null, 'exception'); }
+        }
+        // 下载源列表：manifest.url 已是 commit-pinned jsDelivr URL（永久缓存、永远正确字节），优先用之；
+        // 失败再依次回退 ghproxy / raw / cdn 的 @ver 真实 commit 源（同样不可变，不依赖 @main 流动分支）
+        function tryDownload(i, ver, murl, murls, mtime){
+          // 下载源优先走 manifest.urls（全部 commit-pinned 到真实 OTA 提交，顺序=国内镜像前置）；
+          // 旧逻辑用 ver 拼 @ver 会指向不存在的爪哈希提交而 404，故必须遍历 urls 数组
+          var ZIP = (murls && murls.length) ? murls.slice() : [murl];
+          if (i >= ZIP.length) { diag('下载全失败'); return; }
+          diag('下载' + ver + '..源' + (i+1));
+          Updater.download({ url: ZIP[i], version: ver }).then(function(b){
+            // 用专用 key 记录“已应用的 OTA 版本”，不再误写 app_build（提交号），避免与头脚本打架、也供下次比对
+            try {
+              localStorage.setItem('ota_applied_ver', ver);
+              localStorage.setItem('ota_applied_time', String(mtime || Date.now()));
+            } catch(e){}
+            diag('下载OK切换' + ver);
+            return Updater.set({ id: b.id });
+          }).catch(function(err){
+            diag('下载失败源' + (i+1) + '换源');
+            tryDownload(i+1, ver, murl, murls, mtime);
+          });
+        }
+        // 逐源拉 manifest；失败自动换下一源。与“已应用 OTA 版本”比对，避免误用 buildHash 提交号导致永远判为过期而无限重载
+        function tryManifest(i, cur){
+          if (i >= SRC.length) { diag('已是最新版本'); return; }
+          diag('拉manifest源' + (i+1) + '/' + SRC.length);
+          getJSON(SRC[i] + 'ota-manifest.json?t=' + Date.now(), function(m, st){
+            if (!m || !m.version) { tryManifest(i+1, cur); return; }
+            var applied = localStorage.getItem('ota_applied_ver') || '';
+            var at = parseInt(localStorage.getItem('ota_applied_time') || '0', 10);
+            var mt = (m && m.buildTime) || 0;
+            // 本源版本与已应用版本相同：可能该 CDN 缓存陈旧，继续试下一源确认；仅最后一源才判定已最新
+            if (m.version === applied) {
+              if (i >= SRC.length - 1) { diag('已最新' + applied); return; }
+              tryManifest(i+1, cur); return;
+            }
+            // 防止 CDN 缓存旧 manifest 导致回滚到旧版；本源不比已应用版本新则继续试下一源
+            if (mt && at && mt <= at) {
+              if (i >= SRC.length - 1) { diag('已最新' + applied); return; }
+              tryManifest(i+1, cur); return;
+            }
+            tryDownload(0, m.version, m.url, m.urls, mt);  // 从 manifest.urls 遍历下载（国内镜像前置）
+          });
+        }
+        getJSON('./version.json?t=' + Date.now(), function(cur){
+          tryManifest(0, cur);
+        });
+      }
+      window.__otaCheck = start; // 暴露全局，供角标点击手动触发检查更新
+    } catch(e){ diag('异常' + ((e && e.message) || e)); }
+  })();
+  </script>
+  <!-- 常驻版本角标（仅【关于】页显示）：空闲显示内置 buildHash，热更进行中实时显示进度提示（如“下载3c83f8d..源1”）-->]
+  <div id="ota-ver" class="ota-ver"></div>
+  <script>
+  (function(){
+    var _bh = '';
+    // 判定 window.__otaDiag 当前是否处于“热更进行中”的进度提示（这些才需要盖掉版本号显示）
+    function isProgress(s){
+      return !!s && /拉manifest|下载|源|OK切换|失败|全失败|全拉不到/.test(s);
+    }
+    var paintTimer = null;
+    function paint(){
+      try {
+        var el = document.getElementById('ota-ver'); if (!el) return;
+        var d = window.__otaDiag || '';
+        el.textContent = isProgress(d) ? d : ('v' + _bh);
+        // 热更结束后自动停止轮询，避免空闲时每秒 4 次无意义 DOM 写
+        if (!isProgress(d) && paintTimer) { clearInterval(paintTimer); paintTimer = null; }
+      } catch(e){}
+    }
+    // 仅在热更进行中才启动 250ms 轮询；平时不空转。由 OTA 脚本 start() 调用唤醒
+    function ensurePaint(){ if (paintTimer) return; paint(); paintTimer = setInterval(paint, 250); }
+    window.__otaPaintKick = ensurePaint;
+    function load(){
+      try {
+        var x = new XMLHttpRequest();
+        x.open('GET', 'version.json?t=' + Date.now(), false);
+        x.send();
+        if (x.status === 200) { _bh = (JSON.parse(x.responseText)||{}).buildHash || ''; }
+      } catch(e){}
+      paint();
+      try {
+        var el = document.getElementById('ota-ver');
+        if (el) {
+          el.style.cursor = 'pointer';
+          el.title = '点击检查更新';
+          el.onclick = function(){
+            if (window.__otaChecking) return;
+            if (typeof window.__otaCheck === 'function') {
+              window.__otaChecking = true;
+              window.__otaDiag = '点击检查更新…';
+              paint();
+              try { window.__otaCheck(); } finally {
+                setTimeout(function(){ window.__otaChecking = false; }, 2000);
+              }
+            }
+          };
+        }
+      } catch(e){}
+      // 角标轮询不再常驻：由 OTA 脚本 start() 调 window.__otaPaintKick 在热更时才启动，结束后自动停
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load);
+    else load();
+  })();
+  </script>
+  <script>
+  (function(){
+    var urlEl=document.getElementById('live-url');
+    var v=document.getElementById('live-video');
+    var statusEl=document.getElementById('live-status');
+    var btn=document.getElementById('live-play');
+    var chatList=document.getElementById('chat-list');
+    var chatInput=document.getElementById('chat-input');
+    var chatSend=document.getElementById('chat-send');
+    var danmaku=document.getElementById('danmaku');
+    if(!urlEl||!v||!btn) return;
+    try { var _s=localStorage.getItem('claw_live_url'); if(_s) urlEl.value=_s; } catch(e){}
+    // ---- 直播提示文案：远程可改（免 OTA） ----
+    // 留空则用页面默认文案；填入 Gist raw 链接后，用户进直播间即显示最新文案
+    var LIVE_NOTICE_URL='';
+    function loadLiveNotice(){
+      var el=document.getElementById('live-notice-text');
+      if(!el || !LIVE_NOTICE_URL) return;
+      try{
+        fetch(LIVE_NOTICE_URL,{cache:'no-store'}).then(function(r){ return r.ok?r.json():null; }).then(function(d){ if(d && d.text){ el.textContent=d.text; } }).catch(function(){});
+      }catch(e){}
+    }
+    loadLiveNotice();
+    // ---- 直播提示：广播给全员（借聊天 WebSocket 通道，免远程服务器） ----
+    function applyNotice(t){
+      var el=document.getElementById('live-notice-text');
+      if(!el || !t) return;
+      el.textContent=t;
+      try{ localStorage.setItem('claw_live_notice', t); }catch(e){}
+    }
+    function broadcastNotice(t){
+      try{ if(ws && ws.readyState===1){ ws.send(JSON.stringify({name:guestName, text:t, notice:true})); } }catch(e){}
+    }
+    // ---- 直播提示：编辑需权限密码，正确才广播给全员（免 OTA） ----
+    var LIVE_NOTICE_PASS='0420613';
+    (function(){
+      var KEY='claw_live_notice';
+      var txt=document.getElementById('live-notice-text');
+      var ed=document.getElementById('live-notice-edit');
+      var box=document.getElementById('live-notice-editor');
+      var inp=document.getElementById('live-notice-input');
+      var pass=document.getElementById('live-notice-pass');
+      var ok=document.getElementById('live-notice-save');
+      var cancel=document.getElementById('live-notice-cancel');
+      if(!txt||!ed||!box||!inp||!pass||!ok||!cancel) return;
+      try{ var s=localStorage.getItem(KEY); if(s) txt.textContent=s; }catch(e){}
+      function openEditor(){ inp.value=txt.textContent; pass.value=''; pass.classList.remove('err'); pass.placeholder='权限密码'; box.classList.add('show'); inp.focus(); }
+      function closeEditor(){ box.classList.remove('show'); }
+      function save(){
+        var v=(inp.value||'').trim();
+        var p=(pass.value||'');
+        if(p!==LIVE_NOTICE_PASS){ pass.value=''; pass.classList.add('err'); pass.placeholder='密码错误，请重试'; pass.focus(); return; }
+        if(v){
+          txt.textContent=v;
+          try{ localStorage.setItem(KEY, v); }catch(e){}
+          if(ws && ws.readyState===1){ broadcastNotice(v); }
+          else { setStatus('聊天室未连接，仅本机已更新'); }
+        }
+        closeEditor();
+      }
+      ed.addEventListener('click', openEditor);
+      ok.addEventListener('click', save);
+      cancel.addEventListener('click', closeEditor);
+      inp.addEventListener('keydown', function(e){ if(e.key==='Enter') save(); });
+      pass.addEventListener('keydown', function(e){ if(e.key==='Enter') save(); });
+      pass.addEventListener('input', function(){ pass.classList.remove('err'); pass.placeholder='权限密码'; });
+    })();
+    function setStatus(s){ if(statusEl) statusEl.textContent=s||''; }
+    function loadScript(urls,i,ok,fail){
+      if(i>=urls.length){ fail(); return; }
+      var s=document.createElement('script');
+      s.src=urls[i]; s.onload=ok;
+      s.onerror=function(){ loadScript(urls,i+1,ok,fail); };
+      document.head.appendChild(s);
+    }
+    function ensureHls(cb){
+      if(window.Hls) return cb();
+      loadScript([
+        'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js',
+        'https://cdn.bootcdn.net/ajax/libs/hls.js/1.5.13/hls.min.js',
+        'https://unpkg.com/hls.js@1/dist/hls.min.js'
+      ],0,cb,function(){ setStatus('hls.js 加载失败，请检查网络'); });
+    }
+    function play(){
+      var url=(urlEl.value||'').trim();
+      if(!url){ setStatus('请先填入流地址'); return; }
+      try { localStorage.setItem('claw_live_url', url); } catch(e){}
+      setStatus('加载中…');
+      var isHls=/\.m3u8($|\?)/i.test(url);
+      function startHls(){
+        try{
+          if(window.__liveHls) window.__liveHls.destroy();
+          var hls=new window.Hls({lowLatencyMode:true});
+          window.__liveHls=hls;
+          hls.loadSource(url); hls.attachMedia(v);
+          hls.on(window.Hls.Events.MANIFEST_PARSED,function(){ v.play().catch(function(){ setStatus('已加载，点播放键开始'); }); });
+          hls.on(window.Hls.Events.ERROR,function(e,d){ setStatus('播放错误：'+((d&&d.details)||e)); });
+        }catch(err){ setStatus('初始化失败：'+(err&&err.message||err)); }
+      }
+      if(isHls){
+        if(window.Hls&&window.Hls.isSupported()){ startHls(); }
+        else if(v.canPlayType('application/vnd.apple.mpegurl')){ v.src=url; v.play().catch(function(){ setStatus('已加载，点播放键开始'); }); }
+        else { ensureHls(function(){ if(window.Hls&&window.Hls.isSupported()) startHls(); else setStatus('当前环境不支持 HLS 播放'); }); }
+      } else {
+        v.src=url; v.play().catch(function(){ setStatus('已加载，点播放键开始'); });
+      }
+      var _st=document.getElementById('live-stage'); if(_st) _st.classList.add('live-on');
+      connectChat(url);
+    }
+    btn.addEventListener('click',play);
+
+    // ---- 聊天室（弹幕 + 留言） ----
+    var guestName=(function(){ try{ var n=localStorage.getItem('claw_live_name'); if(n) return n; }catch(e){} var nm='游客'+Math.floor(1000+Math.random()*9000); try{ localStorage.setItem('claw_live_name',nm); }catch(e){} return nm; })();
+    function openNameEdit(){
+      var pop=document.getElementById('name-edit-pop'); if(!pop) return;
+      var inp=document.getElementById('name-edit-input');
+      if(inp) inp.value=(guestName.indexOf('游客')===0)?'':guestName;
+      pop.classList.add('show');
+      if(inp) setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 30);
+    }
+    (function(){
+      var pop=document.getElementById('name-edit-pop');
+      var inp=document.getElementById('name-edit-input');
+      var ok=document.getElementById('name-edit-ok');
+      var cancel=document.getElementById('name-edit-cancel');
+      if(ok) ok.addEventListener('click', function(){
+        if(!inp) return; var v=inp.value.trim();
+        if(v){ try{ localStorage.setItem('claw_live_name', v); }catch(e){} guestName=v;
+          if(chatList){ var ns=chatList.querySelectorAll('.chat-msg.me .chat-name'); for(var i=0;i<ns.length;i++) ns[i].textContent=v+':'; } }
+        if(pop) pop.classList.remove('show');
+      });
+      if(cancel) cancel.addEventListener('click', function(){ if(pop) pop.classList.remove('show'); });
+      if(pop) pop.addEventListener('click', function(e){ if(e.target===pop) pop.classList.remove('show'); });
+    })();
+    var ws=null;
+    function addMsg(m, self){
+      if(!chatList) return;
+      var div=document.createElement('div');
+      div.className='chat-msg'+(self?' me':'');
+      var name=document.createElement('span'); name.className='chat-name'; name.textContent=m.name+':';
+      if(self){ name.classList.add('chat-name-tap'); name.addEventListener('click', openNameEdit); }
+      var txt=document.createElement('span'); txt.className='chat-text'; txt.textContent=m.text;
+      div.appendChild(name); div.appendChild(document.createTextNode(' ')); div.appendChild(txt);
+      chatList.appendChild(div);
+      chatList.scrollTop=chatList.scrollHeight;
+      flyDanmaku(m.text);
+    }
+    function flyDanmaku(text){
+      if(!danmaku) return;
+      var d=document.createElement('div'); d.className='danmaku'; d.textContent=text;
+      d.style.top=(6+Math.random()*62)+'%';
+      danmaku.appendChild(d);
+      setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 8000);
+    }
+    function connectChat(streamUrl){
+      if(!chatList) return;
+      var host; try { host=new URL(streamUrl).hostname; } catch(e){ return; }
+      var wsUrl='ws://'+host+':8081';
+      try { if(ws&&ws.readyState<2) ws.close(); } catch(e){}
+      try {
+        ws=new WebSocket(wsUrl);
+        ws.onopen=function(){ setStatus('聊天室已连接'); };
+        ws.onmessage=function(ev){
+          var m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
+          if(m && m.notice===true){ applyNotice(m.text); return; }
+          if(m.type==='history'&&m.list){ m.list.forEach(function(x){ if(x&&x.notice===true){ applyNotice(x.text); } else { addMsg(x,false); } }); }
+          else if(m.type==='msg'){ addMsg(m,false); }
+        };
+        ws.onclose=function(){ setStatus('聊天室未连接（仅观看）'); };
+        ws.onerror=function(){ setStatus('聊天室未连接（仅观看）'); };
+      } catch(e){ setStatus('聊天室未连接（仅观看）'); }
+    }
+    function sendChat(){
+      var t=(chatInput&&chatInput.value||'').trim(); if(!t) return;
+      if(chatInput) chatInput.value='';
+      var msg={ name:guestName, text:t };
+      addMsg(msg, true);
+      if(ws&&ws.readyState===1){ try{ ws.send(JSON.stringify(msg)); }catch(e){} }
+      else { setStatus('聊天室未连接，消息仅本地显示'); }
+    }
+    if(chatSend){
+      chatSend.addEventListener('click', sendChat);
+      if(chatInput) chatInput.addEventListener('keydown', function(e){ if(e.key==='Enter') sendChat(); });
+    }
+
+    // ---- 全屏切换（视频 + 弹幕一起沉浸） ----
+    var stage=document.getElementById('live-stage');
+    var fsBtn=document.getElementById('live-fs');
+    var chat=document.getElementById('live-chat');
+    var chatInput=document.getElementById('chat-input');
+    var chatList=document.getElementById('chat-list');
+    function syncFsIcon(){
+      if(!fsBtn) return;
+      fsBtn.textContent = (stage && stage.classList.contains('fake-fs')) ? '✕' : '⛶';
+    }
+    var fsHome=null;
+    function enterFs(){
+      if(!stage) return;
+      if(stage.parentNode!==document.body){
+        fsHome={ parent:stage.parentNode, next:stage.nextSibling };
+        document.body.appendChild(stage);
+      }
+      stage.classList.add('fake-fs');
+      syncFsIcon();
+    }
+    function exitFs(){
+      if(!stage) return;
+      stage.classList.remove('fake-fs');
+      if(fsHome && stage.parentNode===document.body){
+        try{
+          if(fsHome.next && fsHome.next.parentNode===fsHome.parent) fsHome.parent.insertBefore(stage, fsHome.next);
+          else fsHome.parent.appendChild(stage);
+        }catch(e){ fsHome.parent.appendChild(stage); }
+        fsHome=null;
+      }
+      syncFsIcon();
+    }
+    function scrollChatToBottom(){
+      if(chatList) chatList.scrollTop = chatList.scrollHeight;
+    }
+    if(chatInput){
+      chatInput.addEventListener('focus', function(){ setTimeout(scrollChatToBottom, 150); });
+    }
+    function toggleFs(){
+      if(!stage) return;
+      if(stage.classList.contains('fake-fs')) exitFs(); else enterFs();
+    }
+    if(fsBtn) fsBtn.addEventListener('click', toggleFs);
+    document.addEventListener('visibilitychange', function(){ if(document.hidden && stage && stage.classList.contains('fake-fs')) exitFs(); });
+
+    // ---- 聊天表情 ----
+    var emojiBtn=document.getElementById('chat-emoji');
+    var emojiPop=document.getElementById('emoji-pop');
+    var EMOJIS=['😀','😂','🤣','😊','😍','😘','🤔','😎','😭','😡','👍','👏','🙏','💪','🎉','❤️','🔥','✨','🌹','🌟'];
+    if(emojiPop && !emojiPop.children.length){
+      EMOJIS.forEach(function(e){ var s=document.createElement('span'); s.textContent=e; s.setAttribute('data-e',e); emojiPop.appendChild(s); });
+    }
+    if(emojiBtn && emojiPop){
+      emojiBtn.addEventListener('click', function(ev){ ev.stopPropagation(); emojiPop.classList.toggle('show'); });
+      emojiPop.addEventListener('click', function(ev){
+        var t=ev.target.closest('[data-e]'); if(!t) return;
+        var inp=document.getElementById('chat-input'); if(inp){ inp.value+=t.getAttribute('data-e'); inp.focus(); }
+      });
+      document.addEventListener('click', function(ev){
+        if(emojiPop.classList.contains('show') && !emojiPop.contains(ev.target) && ev.target!==emojiBtn) emojiPop.classList.remove('show');
+      });
+    }
+  })();
   </script>
 </body>
 </html>

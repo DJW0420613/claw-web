@@ -1,6 +1,6 @@
 {
-  "name": "茗易堂 — 八字命盘",
-  "short_name": "茗易堂",
+  "name": "简策集 — 八字命盘",
+  "short_name": "简策集",
   "description": "传统八字排盘、数理分析、梅花易数、罗盘等国学历法工具",
   "lang": "zh-CN",
   "start_url": "./index.html",
